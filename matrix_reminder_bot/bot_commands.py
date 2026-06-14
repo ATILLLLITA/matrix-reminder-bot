@@ -12,11 +12,11 @@ from apscheduler.triggers.interval import IntervalTrigger
 from nio import AsyncClient, MatrixRoom
 from nio.events.room_events import RoomMessageText
 from pretty_cron import prettify_cron
-from readabledelta import readabledelta
 
 from matrix_reminder_bot.config import CONFIG
 from matrix_reminder_bot.errors import CommandError, CommandSyntaxError
 from matrix_reminder_bot.functions import command_syntax, send_text_to_room
+from matrix_reminder_bot.i18n import format_delta_uk, humanize_uk
 from matrix_reminder_bot.reminder import ALARMS, REMINDERS, SCHEDULER, Reminder
 from matrix_reminder_bot.storage import Storage
 
@@ -61,7 +61,7 @@ def _parse_str_to_time(time_str: str, tz_aware: bool = True) -> datetime:
         },
     )
     if not time:
-        raise CommandError(f"The given time '{time_str}' is invalid.")
+        raise CommandError(f"Вказаний час '{time_str}' некоректний.")
 
     # Disallow times in the past
     tzinfo = pytz.timezone(CONFIG.timezone)
@@ -69,7 +69,7 @@ def _parse_str_to_time(time_str: str, tz_aware: bool = True) -> datetime:
     if not tz_aware:
         local_time = tzinfo.localize(time)
     if local_time < _get_datetime_now(CONFIG.timezone):
-        raise CommandError(f"The given time '{time_str}' is in the past.")
+        raise CommandError(f"Вказаний час '{time_str}' уже минув.")
 
     # Round datetime object to the nearest second for nicer display
     time = time.replace(microsecond=0)
@@ -202,7 +202,7 @@ class Command(object):
             # Special-case cron-style reminders. We currently don't do any special
             # parsing for them
             await send_text_to_room(
-                self.client, self.room.room_id, "OK, I will remind you!"
+                self.client, self.room.room_id, "Добре, я нагадаю!"
             )
 
             return
@@ -212,14 +212,17 @@ class Command(object):
         human_readable_start_time = start_time.strftime("%b %d %Y, %H:%M")
 
         # Get a textual representation of who will be notified by this reminder
-        target = "you" if reminder.target_user else "everyone in the room"
+        target = "вам" if reminder.target_user else "усім у кімнаті"
 
         # Build the response string
-        text = f"OK, I will remind {target} on {human_readable_start_time}"
+        text = f"Добре, я нагадаю {target}: {human_readable_start_time}"
 
         if reminder.recurse_timedelta:
             # Inform the user how often their reminder will repeat
-            text += f", and again every {readabledelta(reminder.recurse_timedelta)}"
+            text += (
+                f", а потім повторюватиму кожні "
+                f"{format_delta_uk(reminder.recurse_timedelta)}"
+            )
 
         # Add some punctuation
         text += "!"
@@ -227,9 +230,9 @@ class Command(object):
         if reminder.alarm:
             # Inform the user that an alarm is attached to this reminder
             text += (
-                f"\n\nWhen this reminder goes off, an alarm will sound every "
-                f"5 minutes until silenced. Alarms may be silenced using the "
-                f"`{CONFIG.command_prefix}silence` command."
+                f"\n\nКоли спрацює це нагадування, будильник повторюватиметься "
+                f"кожні 5 хвилин, доки його не вимкнуть. Вимкнути будильник "
+                f"можна командою `{CONFIG.command_prefix}silence`."
             )
 
         # Send the message to the room
@@ -277,7 +280,7 @@ class Command(object):
             await send_text_to_room(
                 self.client,
                 self.room.room_id,
-                "A similar reminder already exists. Please delete that one first.",
+                "Схоже нагадування вже існує. Спочатку видаліть його.",
             )
             return
 
@@ -370,7 +373,7 @@ class Command(object):
 
             if alarm_job:
                 await self._remove_and_silence_alarm(alarm_job, reminder_text)
-                text = f"Alarm '{reminder_text}' silenced."
+                text = f"Будильник '{reminder_text}' вимкнено."
             else:
                 # We didn't find an alarm with that reminder text
                 #
@@ -379,12 +382,12 @@ class Command(object):
                 reminder = REMINDERS.get((self.room.room_id, reminder_text.upper()))
                 if reminder:
                     text = (
-                        f"The reminder '{reminder_text}' does not currently have an "
-                        f"alarm going off."
+                        f"Нагадування '{reminder_text}' зараз не має активного "
+                        f"будильника."
                     )
                 else:
                     # Nope, can't find it
-                    text = f"Unknown alarm or reminder '{reminder_text}'."
+                    text = f"Невідомий будильник або нагадування '{reminder_text}'."
 
         else:
             # No reminder text provided. Check if there's a reminder currently firing
@@ -399,13 +402,13 @@ class Command(object):
                     await self._remove_and_silence_alarm(
                         reminder.alarm_job, reminder_text
                     )
-                    text = f"Alarm '{reminder_text}' silenced."
+                    text = f"Будильник '{reminder_text}' вимкнено."
 
                     # Prevent the `else` clause from being triggered
                     break
             else:
                 # If we didn't find any alarms...
-                text = "No alarms are currently firing in this room."
+                text = "У цій кімнаті зараз немає активних будильників."
 
         await send_text_to_room(self.client, self.room.room_id, text)
 
@@ -454,7 +457,7 @@ class Command(object):
         for alarm in ALARMS.values():
             line = "- "
             if isinstance(alarm.job.trigger, IntervalTrigger):
-                line += f"🔁 every {readabledelta(alarm.recurse_timedelta)}; "
+                line += f"🔁 кожні {format_delta_uk(alarm.recurse_timedelta)}; "
             line += f'"*{alarm.reminder_text}*"'
             firing_alarms_lines.append(line)
 
@@ -477,12 +480,15 @@ class Command(object):
             # One-time reminders
             if isinstance(reminder.job.trigger, DateTrigger):
                 # Just print when the reminder will go off
-                line += f"{next_execution.humanize()}"
+                line += f"{humanize_uk(next_execution)}"
 
             # Repeat reminders
             elif isinstance(reminder.job.trigger, IntervalTrigger):
                 # Print the interval, and when it will next go off
-                line += f"every {readabledelta(reminder.recurse_timedelta)}; next run {next_execution.humanize()}"
+                line += (
+                    f"кожні {format_delta_uk(reminder.recurse_timedelta)}; "
+                    f"наступний запуск {humanize_uk(next_execution)}"
+                )
 
             # Cron-based reminders
             elif isinstance(reminder.job.trigger, CronTrigger):
@@ -491,8 +497,8 @@ class Command(object):
                 if human_cron != reminder.cron_tab:
                     line += f"{human_cron} (`{reminder.cron_tab}`)"
                 else:
-                    line += f"`Every {reminder.cron_tab}`"
-                line += f"; next run {next_execution.humanize()}"
+                    line += f"`Кожні {reminder.cron_tab}`"
+                line += f"; наступний запуск {humanize_uk(next_execution)}"
 
             # Add the reminder's text
             line += f'; *"{reminder.reminder_text}"*'
@@ -515,24 +521,24 @@ class Command(object):
             await send_text_to_room(
                 self.client,
                 self.room.room_id,
-                "*There are no reminders for this room.*",
+                "*У цій кімнаті немає нагадувань.*",
             )
             return
 
         if firing_alarms_lines:
-            output += "\n\n" + "**⏰ Firing Alarms**" + "\n\n"
+            output += "\n\n" + "**⏰ Активні будильники**" + "\n\n"
             output += "\n".join(firing_alarms_lines)
 
         if one_shot_reminder_lines:
-            output += "\n\n" + "**1️⃣ One-time Reminders**" + "\n\n"
+            output += "\n\n" + "**1️⃣ Одноразові нагадування**" + "\n\n"
             output += "\n".join(one_shot_reminder_lines)
 
         if interval_reminder_lines:
-            output += "\n\n" + "**🔁 Repeating Reminders**" + "\n\n"
+            output += "\n\n" + "**🔁 Повторювані нагадування**" + "\n\n"
             output += "\n".join(interval_reminder_lines)
 
         if cron_reminder_lines:
-            output += "\n\n" + "**📅 Cron Reminders**" + "\n\n"
+            output += "\n\n" + "**📅 Cron-нагадування**" + "\n\n"
             output += "\n".join(cron_reminder_lines)
 
         await send_text_to_room(self.client, self.room.room_id, output)
@@ -554,12 +560,12 @@ class Command(object):
             # Cancel the reminder and associated alarms
             reminder.cancel()
 
-            text = "Reminder"
+            text = "Нагадування"
             if reminder.alarm:
-                text = "Alarm"
-            text += f' "*{reminder_text}*" cancelled.'
+                text = "Будильник"
+            text += f' "*{reminder_text}*" скасовано.'
         else:
-            text = f"Unknown reminder '{reminder_text}'."
+            text = f"Невідоме нагадування '{reminder_text}'."
 
         await send_text_to_room(self.client, self.room.room_id, text)
 
@@ -572,8 +578,8 @@ class Command(object):
 
         if not self.args:
             text = (
-                f"Hello, I am a reminder bot! Use `{c}help reminders` "
-                f"to view available commands."
+                f"Привіт, я бот нагадувань. Використайте `{c}help reminders`, "
+                f"щоб переглянути доступні команди."
             )
             await send_text_to_room(self.client, self.room.room_id, text)
             return
@@ -583,65 +589,64 @@ class Command(object):
         # Simply way to check for plurals
         if topic.startswith("reminder"):
             text = f"""
-**Reminders**
+**Нагадування**
 
-Create an optionally recurring reminder that notifies the reminder creator:
+Створити одноразове або повторюване нагадування для автора команди:
 
 ```
 {c}remindme|remind|r [every <recurring time>;] <start time>; <reminder text>
 ```
 
-Create an optionally recurring reminder that notifies the whole room.
-(Note that the bot will need appropriate permissions to mention
-the room):
+Створити одноразове або повторюване нагадування для всієї кімнати.
+Боту потрібні відповідні права, щоб згадувати кімнату:
 
 ```
 {c}remindroom|rr [every <recurring time>;] <start time>; <reminder text>
 ```
 
-List all active reminders for a room:
+Показати всі активні нагадування кімнати:
 
 ```
 {c}listreminders|list|lr|l
 ```
 
-Cancel a reminder:
+Скасувати нагадування:
 
 ```
 {c}cancelreminder|cancel|cr|c <reminder text>
 ```
 
-**Alarms**
+**Будильники**
 
-Create a reminder that will repeatedly sound every 5m after its usual
-fire time. Otherwise, the syntax is the same as a reminder:
+Створити нагадування, яке після спрацювання повторюватиметься кожні
+5 хвилин, доки його не вимкнуть. Синтаксис такий самий:
 
 ```
 {c}alarmme|alarm|a [every <recurring time>;] <start time>; <reminder text>
 ```
 
-or for notifying the whole room:
+Для сповіщення всієї кімнати:
 
 ```
 {c}alarmroom|ar [every <recurring time>;] <start time>; <reminder text>
 ```
 
-Once firing, an alarm can be silenced with:
+Активний будильник можна вимкнути командою:
 
 ```
 {c}silence|s [<reminder text>]
 ```
 
-**Cron-tab Syntax**
+**Cron-синтаксис**
 
-If you need more complicated recurring reminders, you can make use of
-cron-tab syntax:
+Для складніших повторюваних нагадувань можна використовувати
+cron-синтаксис:
 
 ```
 {c}remindme|remind|r cron <min> <hour> <day of month> <month> <day of week>; <reminder text>
 ```
 
-This syntax is supported by any `{c}remind...` or `{c}alarm...` command above.
+Цей синтаксис підтримують усі наведені вище команди `{c}remind...` і `{c}alarm...`.
 """
         else:
             # Unknown help topic
@@ -654,6 +659,6 @@ This syntax is supported by any `{c}remind...` or `{c}alarm...` command above.
         await send_text_to_room(
             self.client,
             self.room.room_id,
-            f"Unknown help topic '{self.command}'. Try the 'help' command for more "
-            f"information.",
+            f"Невідомий розділ довідки '{self.command}'. Спробуйте команду 'help', "
+            f"щоб отримати більше інформації.",
         )

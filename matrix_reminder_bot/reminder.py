@@ -12,6 +12,7 @@ from nio import AsyncClient
 
 from matrix_reminder_bot.config import CONFIG
 from matrix_reminder_bot.functions import make_pill, send_text_to_room
+from matrix_reminder_bot.i18n import format_delta_uk
 
 logger = logging.getLogger(__name__)
 
@@ -110,8 +111,9 @@ class Reminder(object):
         if self.alarm:
             # Inform the user that an alarm will go off
             message += (
-                f"\n\n(This reminder has an alarm. You will be reminded again in 5m. "
-                f"Use the `{CONFIG.command_prefix}silence` command to stop)."
+                f"\n\n(Це нагадування має будильник. Я нагадаю знову через "
+                f"{format_delta_uk(ALARM_TIMEDELTA)}. Щоб зупинити, використайте "
+                f"команду `{CONFIG.command_prefix}silence`)."
             )
 
             # Check that an alarm is not already ongoing from a previous run
@@ -149,8 +151,8 @@ class Reminder(object):
         # Build the alarm message
         target = make_pill(self.target_user) if self.has_target() else "@room"
         message = (
-            f"Alarm: {target} {self.reminder_text} "
-            f"(Use `{CONFIG.command_prefix}silence [reminder text]` to silence)."
+            f"Будильник: {target} {self.reminder_text} "
+            f"(Щоб вимкнути, використайте `{CONFIG.command_prefix}silence [текст нагадування]`)."
         )
 
         # Send the message to the room

@@ -125,14 +125,14 @@ class Callbacks(object):
             await command.process()
         except CommandError as e:
             # An expected error occurred. Inform the user
-            msg = f"Error: {e.msg}"
+            msg = f"Помилка: {e.msg}"
             await send_text_to_room(self.client, room.room_id, msg)
 
             # Print traceback
             logger.exception("CommandError while processing command:")
         except Exception as e:
             # An unknown error occurred. Inform the user
-            msg = f"An unknown error occurred: {e}"
+            msg = f"Сталася невідома помилка: {e}"
             await send_text_to_room(self.client, room.room_id, msg)
 
             # Print traceback
@@ -173,8 +173,8 @@ class Callbacks(object):
         )
 
         user_msg = (
-            "Unable to decrypt this message. "
-            "Check whether you've chosen to only encrypt to trusted devices."
+            "Не вдалося розшифрувати це повідомлення. "
+            "Перевірте, чи не ввімкнено шифрування лише для довірених пристроїв."
         )
 
         await send_text_to_room(
